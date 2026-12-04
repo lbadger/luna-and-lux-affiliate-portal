@@ -14,9 +14,9 @@ A worker handles durable deliveries and polls updated orders every five minutes,
 
 Commission is 15% of remaining merchandise after discounts and item refunds, excluding shipping, tax and gift cards. The rate is frozen at first attribution. Currency is the shop currency; non-USD orders require review. Ambiguous affiliate codes, disputed payments, inconsistent refund allocations, and test orders are held or excluded. Shopify has no `paidAt` field; the configurable hold starts when this portal first observes a paid order, including imported history. Refunds create signed ledger adjustments, including debt against a previously recorded payout. Payout recording marks a transfer you already made in PayPal/Venmo; it does not send money.
 
-The optional storefront click snippet is documented in [storefront-attribution.md](storefront-attribution.md). Click analytics work from `/r/CODE`; click-to-sale attribution needs the cart attribute integration on every checkout path. Actual coupon codes, not click IDs, determine commission ownership.
+The optional storefront click snippet is documented in [storefront-attribution.md](storefront-attribution.md). Campaign click analytics work from `/r/CODE?campaign=NAME`; click-to-sale attribution needs the cart attribute integration on every checkout path. Actual coupon codes, not click IDs, determine commission ownership.
 
-Before enabling payouts, verify a real paid order, a partial refund, a cancellation, a test order, code switching, every checkout path, and replayed webhooks. No live credentials, webhook installation, or real order synchronization were performed while generating this package.
+Before enabling payouts, verify a real paid order, a partial refund, a cancellation, a test order, code switching, every checkout path, and replayed webhooks. The deployed store's initial connection, webhook registration and automatic order sync were verified on 2026-12-04; see [verification](../VERIFICATION.md). Credentials are private server configuration and are never included in this package.
 
 Official references checked for this implementation:
 - [LineItem net merchandise field](https://shopify.dev/docs/api/admin-graphql/2026-10/objects/LineItem#field-LineItem.fields.priceAfterAllDiscountsBeforeTaxesSet)

@@ -18,7 +18,7 @@ The portal was built and deployed with DynamoDB. Public HTTPS `/health` and `/lo
 
 The owner account exists. Its generated initial password is stored in `.owner-initial-password` (0600, git/docker ignored) on the server and in the local project. Never print or commit that file. MFA enrollment remains a user step; no authenticator was secretly enrolled.
 
-A DynamoDB container restart preserved the owner and all ten seeded affiliate code mappings. There were no orders or payout records. The worker heartbeat was checked; Shopify remains unconfigured. Nextcloud, its MariaDB database, audiobookshelf, and the existing tunnel were not replaced or restarted.
+A DynamoDB container restart preserved the owner and all ten seeded affiliate code mappings. At initial deployment there were no orders or payout records and Shopify was unconfigured; see the connection update below. Nextcloud, its MariaDB database, audiobookshelf, and the existing tunnel were not replaced or restarted.
 
 First private backup: `backups/luna-affiliates-20261204T041529Z-1837791.json` on the server. The backup helper stops writers, exports a checksummed snapshot, and resumes previously running services. Keep an off-server copy and a separate secure copy of the application encryption key.
 
@@ -27,7 +27,7 @@ First private backup: `backups/luna-affiliates-20261204T041529Z-1837791.json` on
 - Clean `npm ci` and `npm run build` passed on Node 24.
 - All 68 existing behavior tests passed against real DynamoDB Local.
 - Nine additional real DynamoDB tests passed: cross-client duplicate reconciliation, simultaneous payouts, refund/payout race, more than 100 entries per payout, concurrent rate limits, pagination beyond 1 MB, atomic failure of oversized transactions, uniqueness/reference/rollback checks, and export/restore including counters.
-- Shopify responses in tests are mocked. Live Shopify scopes, webhooks, synchronization and customer-account OAuth still require credentials and configuration.
+- Shopify responses in tests are mocked. Live Admin API connection, scopes and initial synchronization were subsequently verified below; customer-account OAuth remains unconfigured.
 - Tests use a separate in-memory DynamoDB container with per-process `luna-test-<pid>` tables; never run them against the deployed database or AWS.
 
 ## Form verification fix
@@ -55,10 +55,16 @@ See `docs/database.md` for backup/restore and the AWS migration procedure. AWS m
 ## Remaining integration work
 
 - Owner opens `/login`, uses the private initial password, and enrolls an authenticator.
-- Configure the real Shopify shop domain and app secrets privately in server `.env`; then recreate web/worker, register webhooks explicitly, sync, and validate controlled order/refund scenarios.
+- Validate controlled paid-order/refund/cancellation and checkout-attribution scenarios before operational payouts. Shopify Admin API connection and initial sync are complete; enable `read_all_orders` if older order/refund access is required.
 - Optional customer-account login requires its separate client and exact callback; it remains disabled.
-- No Shopify theme attribution snippet, product setting, discount or webhook was changed by deployment. No invitation messages were sent.
+- No Shopify theme attribution snippet, product setting or discount was changed. Seven app-specific webhook subscriptions are now registered. No invitation messages were sent.
 - SMTP/password-reset delivery and tax forms are not implemented.
+
+## Shopify connection update — 2026-12-04
+
+The owner created and installed the Shopify app and supplied client credentials in the server's private `.env`. Filled the missing `SHOPIFY_SHOP` with the connected store's verified permanent domain, `sviy1k-b9.myshopify.com`. Client-credentials authentication and a complete live order read passed on API version `2026-10`. `read_orders` is granted; `read_all_orders` is absent, so the app retains the 60-day history warning.
+
+Created private pre-import backup `backups/luna-affiliates-20261204T151452Z-2063197.json`, then recreated web and worker to load configuration. The first automatic 60-day sync succeeded at `2026-12-04T15:14:58.535Z`: four orders stored, zero attributed to affiliates, and no sync error. Polling runs every five minutes. Registered all seven required topics at `https://affiliates.lunaandlux.com/webhooks/shopify`. Public HTTPS health and HMAC rejection/validation passed using an invalid order ID, without adding synthetic orders or queue events. This does not replace testing a real Shopify webhook delivery and refund lifecycle. Secrets remain server-only and excluded from Git.
 
 ## Historical SQL attempt — do not resume
 
