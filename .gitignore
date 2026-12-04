@@ -1,0 +1,17 @@
+# Original delivery archive; maintained source lives in the application folder.
+/Luna_Lux_Affiliate_Portal_Node.zip
+
+.DS_Store
+.env
+.env.*
+!.env.example
+.owner-initial-password
+node_modules/
+dist/
+backups/
+*.sqlite*
+*.db
+*.log
+coverage/
+test-results/
+artifacts/

@@ -1,0 +1,40 @@
+{
+  "name": "luna-lux-affiliate-portal",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "worker": "node dist/worker.js",
+    "migrate": "node dist/cli.js migrate",
+    "seed": "node dist/cli.js seed",
+    "create-admin": "node dist/cli.js create-admin",
+    "test": "NODE_ENV=test DYNAMODB_LOCAL=true DYNAMODB_ENDPOINT=http://127.0.0.1:18000 node --import tsx --test --test-concurrency=1 tests/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1184.0",
+    "@aws-sdk/lib-dynamodb": "^3.1184.0",
+    "dotenv": "18.0.10",
+    "ejs": "7.0.2",
+    "express": "5.3.0",
+    "helmet": "8.3.0",
+    "jose": "6.2.19",
+    "otpauth": "9.6.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/ejs": "3.1.5",
+    "@types/express": "5.0.6",
+    "@types/node": "24.19.4",
+    "@types/supertest": "7.2.1",
+    "supertest": "7.3.2",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}

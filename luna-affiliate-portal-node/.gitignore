@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+*.sqlite*
+backups/
+coverage/
+*.log
+
+.owner-initial-password
+.env.*
+!.env.example

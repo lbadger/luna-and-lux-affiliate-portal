@@ -1,0 +1,40 @@
+# DynamoDB Local is isolated from other applications and has no published port.
+services:
+  dynamodb-volume-init:
+    image: node:24-bookworm-slim
+    user: "0:0"
+    command: ["chown", "1000:1000", "/data"]
+    volumes:
+      - dynamodb_data:/data
+    read_only: true
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: [no-new-privileges:true]
+    restart: "no"
+  dynamodb:
+    image: amazon/dynamodb-local@sha256:6ada631ec7aa5fc83446855eb17233e3dad184fec47477e8140c6c569cfe0c86
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "/home/dynamodblocal/data"]
+    restart: unless-stopped
+    depends_on:
+      dynamodb-volume-init:
+        condition: service_completed_successfully
+    volumes:
+      - dynamodb_data:/home/dynamodblocal/data
+    networks: [storage]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  init:
+    depends_on:
+      dynamodb:
+        condition: service_started
+    networks: [default, storage]
+  web:
+    networks: [default, storage]
+  worker:
+    networks: [default, storage]
+networks:
+  storage:
+    internal: true
+volumes:
+  dynamodb_data:
