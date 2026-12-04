@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { decrypt, fingerprint } from './crypto.js';
 import { requireAdmin, rateLimit, verifyPassword, createInvitation } from './auth.js';
 import { balance, recordPayout, LedgerError } from './commission.js';
+import { createPasswordReset, PasswordResetError } from './password-reset.js';
 
 export const adminRouter = Router();
 adminRouter.use('/manage', requireAdmin);
@@ -123,7 +124,7 @@ adminRouter.post('/manage', async (req, res) => {
     });
     return res.redirect(`/manage/affiliates/${affiliateId}`);
   } catch (error) {
-    if (!(error instanceof AdminInputError) && !isDuplicate(error)) throw error;
+    if (!(error instanceof AdminInputError) && !(error instanceof PasswordResetError) && !isDuplicate(error)) throw error;
     return res.status(400).render('admin-overview', await overviewContext(req.body, error instanceof AdminInputError ? error.message : 'That code or email is already assigned.'));
   }
 });
@@ -146,7 +147,7 @@ async function affiliateContext(affiliate: any, extras: any = {}) {
   const profile = affiliate.encrypted_profile ? decrypt(affiliate.encrypted_profile) : {};
   const orders = await db('orders').where({ affiliate_id: affiliate.id }).orderBy('created_at', 'desc').limit(25);
   const payouts = await db('payouts').where({ affiliate_id: affiliate.id }).orderBy('paid_at', 'desc').limit(50);
-  return { affiliate, codes, summary, profile, orders, payouts, values: { display_name: affiliate.display_name, email: affiliate.email, commission_percent: affiliate.commission_bps / 100, active: Boolean(affiliate.active) }, inviteUrl: null, error: null, success: null, ...extras };
+  return { affiliate, codes, summary, profile, orders, payouts, values: { display_name: affiliate.display_name, email: affiliate.email, commission_percent: affiliate.commission_bps / 100, active: Boolean(affiliate.active) }, inviteUrl: null, resetUrl: null, error: null, success: null, ...extras };
 }
 adminRouter.get('/manage/affiliates/:id', async (req, res) => {
   const affiliate = await getAffiliate(req.params.id);
@@ -157,6 +158,12 @@ adminRouter.post('/manage/affiliates/:id', async (req, res) => {
   let affiliate = await getAffiliate(req.params.id);
   if (!affiliate) return res.status(404).send('Affiliate not found.');
   try {
+    if (req.body.action === 'reset-password') {
+      if (await rateLimit(`admin-password-reset:${req.user!.id}`,10,3600000)) throw new AdminInputError('Too many reset requests. Try again later.');
+      if (!req.user!.password_hash || !await verifyPassword(String(req.body.current_password || ''),req.user!.password_hash)) throw new AdminInputError('Your current admin password is required.');
+      const token = await createPasswordReset(Number(affiliate.id),req.user!.id);
+      return res.render('admin-affiliate',await affiliateContext(affiliate,{resetUrl:`${config.publicUrl}/reset-password/${token}`}));
+    }
     if (req.body.action === 'invite') {
       if (!affiliate.active || !affiliate.email || affiliate.user_id) throw new AdminInputError('An active affiliate with an email and no connected account is required for an invitation.');
       const token = await createInvitation(Number(affiliate.id), req.user!.id);
@@ -172,13 +179,14 @@ adminRouter.post('/manage/affiliates/:id', async (req, res) => {
       const active = checked(req.body.active);
       await trx('affiliates').where({ id: current.id }).update({ display_name: name, email, commission_bps: rate, active });
       if (email !== current.email || !active) await trx('invitations').where({ affiliate_id: current.id }).whereNull('used_at').update({ used_at: Date.now() });
+      if (current.user_id && !active) await trx('password_resets').where({user_id:current.user_id}).whereNull('used_at').update({used_at:Date.now()});
       if (current.user_id) await trx('users').where({ id: current.user_id, is_admin: false }).update({ active });
       await trx('audit_events').insert({ actor_id: req.user!.id, event: 'affiliate_updated', object_id: String(current.id), detail: '', created_at: Date.now() });
     });
     affiliate = await getAffiliate(req.params.id);
     return res.render('admin-affiliate', await affiliateContext(affiliate, { success: 'Affiliate settings saved.' }));
   } catch (error) {
-    if (!(error instanceof AdminInputError) && !isDuplicate(error)) throw error;
+    if (!(error instanceof AdminInputError) && !(error instanceof PasswordResetError) && !isDuplicate(error)) throw error;
     return res.status(400).render('admin-affiliate', await affiliateContext(affiliate, { error: error instanceof Error && !isDuplicate(error) ? error.message : 'That code or email is already in use.' }));
   }
 });
@@ -199,9 +207,10 @@ adminRouter.get('/manage/payouts', async (req, res) => {
   const totals = { ready_cents: 0, available_cents: 0, pending_cents: 0, paid_cents: 0 };
   for (const row of await matchingAffiliates(q).orderBy('display_name')) {
     const summary = await balance(Number(row.id)), payment = payoutMethod(row), canPay = Boolean(row.active) && payment.ready && summary.available_cents > 0;
-    const affiliate = { ...row, summary, payment, can_pay: canPay, next_release: null as number | null };
+    const hasDemoOrders = Boolean(await db('orders').where({affiliate_id:row.id,demo:true}).first('id'));
+    const affiliate = { ...row, hasDemoOrders, summary, payment, can_pay: canPay, next_release: null as number | null };
     totals.available_cents += summary.available_cents; totals.pending_cents += summary.pending_cents; totals.paid_cents += summary.paid_cents;
-    if (canPay) totals.ready_cents += summary.available_cents;
+    if (canPay && !hasDemoOrders) totals.ready_cents += summary.available_cents;
     if (summary.available_cents !== 0) queue.push(affiliate);
     if (summary.pending_cents > 0) {
       const next = await db('commission_entries').join('orders', 'orders.id', 'commission_entries.order_id').where('commission_entries.affiliate_id', row.id).whereNull('commission_entries.payout_id').where('commission_entries.amount_cents', '>', 0).where('commission_entries.available_at', '>', Date.now()).where('orders.review_reason', '').min('commission_entries.available_at as n').first();
@@ -223,7 +232,7 @@ const csvCell = (value: unknown) => {
 adminRouter.get('/manage/payouts/export', async (req, res) => {
   if (await rateLimit(`payout-export:${req.user!.id}`, 20, 15 * 60_000)) return res.status(429).send('Too many export requests. Try again later.');
   const { q, year } = historyFilters(req);
-  const rows = await filteredPayouts(q, year).select('payouts.*', 'affiliates.display_name as affiliate_name', 'affiliates.email as affiliate_email', 'users.full_name as recorded_by_name').orderBy('payouts.paid_at', 'desc');
+  const rows = await filteredPayouts(q, year).whereNot('payouts.demo', true).select('payouts.*', 'affiliates.display_name as affiliate_name', 'affiliates.email as affiliate_email', 'users.full_name as recorded_by_name').orderBy('payouts.paid_at', 'desc');
   const lines = [['Recorded paid date (UTC)', 'Affiliate', 'Affiliate email', 'Amount', 'Currency', 'Payment reference', 'Recorded by']];
   for (const row of rows) lines.push([new Date(Number(row.paid_at)).toISOString(), row.affiliate_name, row.affiliate_email, (Number(row.amount_cents) / 100).toFixed(2), row.currency, row.reference, row.recorded_by_name || 'System']);
   res.setHeader('Content-Disposition', 'attachment; filename="affiliate-payouts.csv"');
@@ -231,10 +240,14 @@ adminRouter.get('/manage/payouts/export', async (req, res) => {
 });
 
 async function payoutContext(affiliate: any, error: string | null = null) {
-  const summary = await balance(Number(affiliate.id)), payment = payoutMethod(affiliate);
-  const entries = await db('commission_entries').join('orders', 'orders.id', 'commission_entries.order_id').where('commission_entries.affiliate_id', affiliate.id).whereNull('commission_entries.payout_id').where('commission_entries.available_at', '<=', Date.now()).where(function () { this.where('orders.review_reason', '').orWhere('commission_entries.amount_cents', '<', 0); }).select('commission_entries.*', 'orders.name as order_name', 'orders.public_ref as order_ref').orderBy('commission_entries.created_at');
+  const summary = await balance(Number(affiliate.id));
+  let payment = payoutMethod(affiliate);
+  const entries = await db('commission_entries').join('orders', 'orders.id', 'commission_entries.order_id').where('commission_entries.affiliate_id', affiliate.id).whereNull('commission_entries.payout_id').where('commission_entries.available_at', '<=', Date.now()).where(function () { this.where('orders.review_reason', '').orWhere('commission_entries.amount_cents', '<', 0); }).select('commission_entries.*', 'orders.name as order_name', 'orders.public_ref as order_ref', 'orders.demo as order_demo').orderBy('commission_entries.created_at');
   const payouts = await db('payouts').leftJoin('users', 'users.id', 'payouts.recorded_by').where('payouts.affiliate_id', affiliate.id).select('payouts.*', 'users.full_name as recorded_by_name').orderBy('payouts.paid_at', 'desc').limit(50);
-  return { affiliate, codes: await codesFor(Number(affiliate.id)), summary, payment, entries, payouts, payoutToken: signReview(affiliate, summary.available_cents), canPay: Boolean(affiliate.active) && payment.ready && summary.available_cents > 0, error, success: null };
+  const demoPayout = entries.length > 0 && entries.every(entry => entry.order_demo === true);
+  const mixedPayout = entries.some(entry => entry.order_demo === true) && !demoPayout;
+  if (demoPayout) payment = {method:'simulation',destination:'No transfer — demo only',ready:true};
+  return { affiliate, demoPayout, mixedPayout, codes: await codesFor(Number(affiliate.id)), summary, payment, entries, payouts, payoutToken: signReview(affiliate, summary.available_cents), canPay: !mixedPayout && Boolean(affiliate.active) && payment.ready && summary.available_cents > 0, error, success: null };
 }
 adminRouter.get('/manage/payouts/:id', async (req, res) => {
   const affiliate = await getAffiliate(req.params.id);
@@ -247,10 +260,10 @@ adminRouter.post('/manage/payouts/:id', async (req, res) => {
   try {
     if (await rateLimit(`payout:${req.user!.id}`, 15, 15 * 60_000)) throw new AdminInputError('Too many attempts. Try again later.');
     if (!req.user!.password_hash || !await verifyPassword(String(req.body.current_password || ''), req.user!.password_hash)) throw new AdminInputError('Your current admin password is required.');
-    if (!checked(req.body.confirmed)) throw new AdminInputError('Confirm that you already transferred this amount to the affiliate.');
+    if (!checked(req.body.confirmed)) throw new AdminInputError('Confirm the payout review before recording.');
     const review = readReview(req.body.payout_token), expected = Number(req.body.expected_cents);
     if (review.affiliate !== Number(affiliate.id) || !Number.isSafeInteger(expected) || expected !== review.amount) throw new AdminInputError('The payout amount changed. Refresh and verify it before recording.');
-    await recordPayout({ affiliateId: Number(affiliate.id), actorId: req.user!.id, reference: String(req.body.reference || ''), expectedCents: expected, destinationFingerprint: review.destination });
+    await recordPayout({ affiliateId: Number(affiliate.id), actorId: req.user!.id, reference: String(req.body.reference || ''), expectedCents: expected, destinationFingerprint: review.destination, simulation: checked(req.body.simulation) });
     return res.redirect('/manage/payouts?recorded=1');
   } catch (error) {
     if (!(error instanceof AdminInputError) && !(error instanceof LedgerError) && !isDuplicate(error)) throw error;

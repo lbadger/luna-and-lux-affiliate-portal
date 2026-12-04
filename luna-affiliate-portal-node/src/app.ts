@@ -12,6 +12,7 @@ import { adminRouter } from './admin.js';
 import { portalRouter } from './portal.js';
 import { webhookHandler } from './webhooks.js';
 import { referralRouter } from './referrals.js';
+import { passwordResetRouter } from './password-reset.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export function createApp() {
@@ -34,7 +35,8 @@ export function createApp() {
   app.use((_req, res, next) => { res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' }); next(); });
   app.use(express.urlencoded({ extended: false, limit: '32kb', parameterLimit: 100 }));
   app.use(sessionMiddleware);
-  app.use((_req, res, next) => {
+  app.use(async (req, res, next) => {
+    res.locals.hasDemoData = req.user ? Boolean(await db('orders').where({demo:true}).modify(q => { if (!req.user!.is_admin) q.where('affiliate_id', req.affiliate?.id ?? -1); }).first('id')) : false;
     Object.assign(res.locals, {
       demoMode: config.demoMode, commissionHoldDays: config.commissionHoldDays, publicUrl: config.publicUrl,
       formatMoney: (cents: unknown) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(cents || 0) / 100),
@@ -42,7 +44,7 @@ export function createApp() {
     }); next();
   });
   app.use(csrfProtection);
-  app.use(authRouter, customerLoginRouter, applicationsRouter, adminRouter, portalRouter);
+  app.use(authRouter, passwordResetRouter, customerLoginRouter, applicationsRouter, adminRouter, portalRouter);
   app.use((_req, res) => res.status(404).type('text').send('Page not found. Return to the portal home page.'));
   const errors: ErrorRequestHandler = (error, _req, res, _next) => {
     if (res.headersSent) return;

@@ -79,3 +79,16 @@ test('MFA verified owner management pages render with empty and populated record
     assert.doesNotMatch(result.text, /campaign|estimated unique visitors|Tracked-link purchase/i);
   }
 });
+
+test('demo records render explicit simulation labels without transfer instructions', async () => {
+  const now = Date.now();
+  const [orderId] = await db('orders').insert({demo:true,shopify_id:'demo:render:1',public_ref:'DEMO-RENDER-1',affiliate_id:affiliateId,code:'ANNA',financial_status:'PAID',created_at:now,eligible_cents:10000,target_commission_cents:1500});
+  await db('commission_entries').insert({affiliate_id:affiliateId,order_id:orderId,amount_cents:1500,available_at:now-1,reason:'Demo commission'});
+  const review = await request(app).get(`/manage/payouts/${affiliateId}`).set('Cookie',`ll_portal=${adminToken}`).expect(200);
+  assert.match(review.text,/Record simulated payout/);
+  assert.match(review.text,/No payment was sent/);
+  assert.doesNotMatch(review.text,/I have already sent|After sending/);
+  const orders = await request(app).get('/orders').set('Cookie',`ll_portal=${affiliateToken}`).expect(200);
+  assert.match(orders.text,/DEMO · No real purchase/);
+  assert.match(orders.text,/Do not send money/);
+});

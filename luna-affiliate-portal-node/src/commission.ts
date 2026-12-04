@@ -6,6 +6,7 @@ import { decrypt, encrypt, fingerprint } from './crypto.js';
 
 export interface OrderSnapshot {
   shopify_id: string;
+  demo?: boolean;
   name?: string;
   currency: string;
   created_at: number;
@@ -35,6 +36,7 @@ export interface RecordPayoutInput {
   reference: string;
   expectedCents: number;
   destinationFingerprint: string;
+  simulation?: boolean;
 }
 
 export class LedgerError extends Error {
@@ -65,6 +67,7 @@ function validateSnapshot(snapshot: OrderSnapshot): void {
   if (!snapshot || typeof snapshot.shopify_id !== 'string' || !snapshot.shopify_id || snapshot.shopify_id.length > 100) {
     throw new LedgerError('A valid Shopify order ID is required.', 'invalid_snapshot');
   }
+  if (Boolean(snapshot.demo) !== snapshot.shopify_id.startsWith('demo:')) throw new LedgerError('Demo orders require a reserved demo identifier.', 'invalid_snapshot');
   if (snapshot.name !== undefined && (typeof snapshot.name !== 'string' || snapshot.name.length > 100)) {
     throw new LedgerError('The order name is invalid.', 'invalid_snapshot');
   }
@@ -164,7 +167,7 @@ export async function reconcileOrder(snapshot: OrderSnapshot, database: Database
     }
 
     const changes = {
-      name: snapshot.name ?? '', currency: snapshot.currency, affiliate_id: affiliateId, code,
+      demo: Boolean(order.demo || snapshot.demo), name: snapshot.name ?? '', currency: snapshot.currency, affiliate_id: affiliateId, code,
       created_at: snapshot.created_at, updated_at: snapshot.updated_at, paid_at: paidAt,
       financial_status: snapshot.financial_status, eligible_cents: snapshot.eligible_cents,
       total_cents: snapshot.total_cents, cancelled: !!snapshot.cancelled, test: !!snapshot.test,
@@ -238,21 +241,27 @@ export async function recordPayout(input: RecordPayoutInput, database: Database 
     const eligible = await payableEntries(trx, input.affiliateId, Date.now()).select('e.id');
     const ids = eligible.map(row => Number(row.id));
     const entries = ids.length
-      ? await trx('commission_entries').whereIn('id', ids).forUpdate().select('id', 'amount_cents') : [];
+      ? await trx('commission_entries').whereIn('id', ids).forUpdate().select('id', 'amount_cents', 'order_id') : [];
+    const sourceOrders = await trx('orders').whereIn('id', entries.map(entry => entry.order_id)).select('demo');
+    const demoCount = sourceOrders.filter(order => order.demo === true).length;
+    if (demoCount && demoCount !== sourceOrders.length) throw new LedgerError('Demo and real commissions cannot be paid together. Remove the demo walkthrough data before recording a real payment.', 'mixed_demo_balance');
+    const demo = demoCount > 0;
+    if (Boolean(input.simulation) !== demo) throw new LedgerError('The payout type changed. Refresh and review whether this is a simulation.', 'payout_type_changed');
+    if (demo && !reference.startsWith('DEMO-')) throw new LedgerError('Use a DEMO- reference for a simulated payout.', 'demo_reference');
     const amount = entries.reduce((total, entry) => sumCents(total + sumCents(entry.amount_cents)), 0);
     if (amount <= 0) throw new LedgerError('There is no positive available balance to pay.', 'no_balance');
     if (amount !== input.expectedCents) {
       throw new LedgerError('The available balance changed. Refresh and verify the transferred amount before recording.', 'amount_changed', 409);
     }
-    const profile = decrypt<Record<string, unknown>>(affiliate.encrypted_profile || '');
+    const profile: Record<string, unknown> = demo ? {payout_method:'simulation',simulation:'No transfer — demo only'} : decrypt<Record<string, unknown>>(affiliate.encrypted_profile || '');
     const method = profile.payout_method;
-    if ((method !== 'paypal' && method !== 'venmo') || typeof profile[method] !== 'string' || !profile[method]) {
+    if (!demo && ((method !== 'paypal' && method !== 'venmo') || typeof profile[method as string] !== 'string' || !profile[method as string])) {
       throw new LedgerError('The affiliate must set a valid payout method first.', 'destination_missing');
     }
     const now = Date.now();
     const payout = {
-      affiliate_id: input.affiliateId, amount_cents: amount, currency: 'USD', reference,
-      encrypted_destination: encrypt({ method, destination: profile[method] }),
+      demo, affiliate_id: input.affiliateId, amount_cents: amount, currency: 'USD', reference,
+      encrypted_destination: encrypt({ method, destination: profile[method as string] }),
       recorded_by: input.actorId, paid_at: now, entry_ids: ids,
     };
     let payoutId: number;
@@ -268,7 +277,7 @@ export async function recordPayout(input: RecordPayoutInput, database: Database 
     }
     // The immutable payout manifest settles these entry IDs atomically; ledger rows are unchanged.
     await trx('audit_events').insert({
-      actor_id: input.actorId, event: 'payout_recorded', object_id: String(payoutId),
+      actor_id: input.actorId, event: demo ? 'demo_payout_recorded' : 'payout_recorded', object_id: String(payoutId),
       detail: `${amount} USD cents; affiliate ${input.affiliateId}`, created_at: now,
     });
     return { id: payoutId, ...payout };

@@ -1,6 +1,6 @@
 # Luna & Lux affiliate portal
 
-Node.js 24 / TypeScript, Express, server-rendered EJS, and DynamoDB. The portal supports affiliate applications and approval, invitations, owner MFA, code-based sales reporting, order synchronization, immutable commission adjustments, and recording manual PayPal/Venmo transfers. It never sends payouts.
+Node.js 24 / TypeScript, Express, server-rendered EJS, and DynamoDB. The portal supports affiliate applications and approval, invitations, admin-generated password-reset links, owner MFA, code-based sales reporting, order synchronization, immutable commission adjustments, and recording manual PayPal/Venmo transfers. It never sends payouts.
 
 ## Deploy on the existing server
 
@@ -53,4 +53,10 @@ npm run build
 
 The tests run against actual DynamoDB Local; Shopify calls are mocked. See [verification](VERIFICATION.md) for deployment-specific results. Production credentials never belong in source control.
 
-Known scope: no SMTP/password-reset delivery, tax forms, automatic money transfers, or migration from the earlier Python/SQL package. Commission amounts use integer cents, with a default 15% rate and 30-day hold. Shopify discount codes are managed separately and are not created by seeding this portal.
+Known scope: password-reset links are shared manually (no SMTP delivery), no tax forms, automatic money transfers, or migration from the earlier Python/SQL package. Commission amounts use integer cents, with a default 15% rate and 30-day hold. Shopify discount codes are managed separately and are not created by seeding this portal.
+
+## Account recovery and payout walkthroughs
+
+An MFA-verified owner can open **Manage → Affiliates → profile → Reset their password**, confirm the current admin password, and generate a private link. Share it manually only with the verified account owner. Links expire after one hour, replace previous links, and are single use. Successful reset revokes the affiliate's existing sessions and preserves MFA. It does not change the account email or administrator roles.
+
+The explicit operator command `node scripts/seed-payout-demo.ts --code LANCE --confirm-live-demo` creates three labeled portal-only demo orders for an active affiliate with no real orders. It is never run automatically. Two commissions are already released and one remains pending. The admin payout review labels these as simulations and requires a `DEMO-` reference; it never requires a real transfer or real payment destination. Demo payouts are excluded from payment-history CSV exports. The service rejects mixing demo and real commissions or falsely marking real earnings as a simulation. Order CSVs label demo rows. Live demonstration balances remain in the portal until explicitly cleaned up; do not treat them as earned income.

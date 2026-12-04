@@ -135,6 +135,7 @@ export async function dailyCleanup(): Promise<void> {
     };
     await remove(() => db('sessions').where('expires_at','<',now));
     await remove(() => db('rate_limits').where('window_start','<',now-2*DAY));
+    await remove(() => db('password_resets').where('expires_at','<',now-30*DAY));
     await remove(() => db('invitations').where('expires_at','<',now-30*DAY));
     await remove(() => db('webhook_events').where({status:'done'}).andWhere('updated_at','<',now-config.webhookRetentionDays*DAY));
     await setState('last_cleanup',String(now));

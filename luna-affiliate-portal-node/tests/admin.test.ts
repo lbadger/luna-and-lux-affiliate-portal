@@ -93,3 +93,33 @@ test('recording a payout is once-only and CSV omits private payment destination'
   assert.doesNotMatch(csv.text, /anna-private|encrypted_destination/);
   const final = await review(); assert.equal(final.summary.available_cents, 0); assert.equal(final.summary.paid_cents, 1500);
 });
+
+test('demo payouts require explicit simulation and are excluded from payment exports', async () => {
+  await db('affiliates').where({id:affiliateId}).update({encrypted_profile:''});
+  await earned();
+  await db('orders').update({demo:true, public_ref:'DEMO-ORDER'});
+  const context = await review();
+  assert.equal(context.demoPayout, true);
+  assert.equal(context.canPay, true);
+  const values = {expected_cents:1500,payout_token:context.payoutToken,reference:'DEMO-WALKTHROUGH-1'};
+  await pay(values).expect(400);
+  assert.equal((await db('payouts')).length,0);
+  await pay({...values,simulation:'on'}).expect(302);
+  assert.equal((await db('payouts').first()).demo,true);
+  const exported = await request(app).get('/manage/payouts/export').set('Cookie',adminCookie).expect(200);
+  assert.doesNotMatch(exported.text,/DEMO-WALKTHROUGH-1/);
+});
+
+test('real payouts cannot be labeled simulated and mixed balances are blocked', async () => {
+  await earned();
+  let context = await review();
+  await pay({expected_cents:1500,payout_token:context.payoutToken,reference:'DEMO-NOT-REAL',simulation:'on'}).expect(400);
+  const real = await db('orders').first();
+  await earned();
+  await db('orders').whereNot('id',real.id).update({demo:true});
+  context = await review();
+  assert.equal(context.mixedPayout,true);
+  assert.equal(context.canPay,false);
+  await pay({expected_cents:3000,payout_token:context.payoutToken,reference:'DEMO-MIXED',simulation:'on'}).expect(400);
+  assert.equal((await db('payouts')).length,0);
+});

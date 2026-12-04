@@ -8,7 +8,7 @@ import { balance } from './commission.js';
 
 export const portalRouter = Router();
 const DAY = 86_400_000;
-const orderFields = ['id', 'public_ref', 'code', 'currency', 'created_at', 'financial_status', 'eligible_cents', 'target_commission_cents', 'review_reason', 'cancelled'];
+const orderFields = ['demo', 'id', 'public_ref', 'code', 'currency', 'created_at', 'financial_status', 'eligible_cents', 'target_commission_cents', 'review_reason', 'cancelled'];
 
 export function reportWindow(value: unknown, now = Date.now()) {
   const candidate = typeof value === 'string' ? Number(value) : 30;
@@ -80,8 +80,8 @@ portalRouter.get(['/orders.csv', '/orders/export'], requireAffiliate, async (req
   if (await rateLimit(`orders-export:${req.user!.id}`, 20, 3_600_000)) { res.status(429).send('Too many exports. Try again later.'); return; }
   const { since, now } = reportWindow(req.query.days);
   const rows = await db('orders').where({ affiliate_id: req.affiliate!.id, test: false }).whereBetween('created_at', [since, now]).select(orderFields).orderBy('created_at', 'desc');
-  const lines = [['Reference', 'Date', 'Code', 'Status', 'Eligible sales USD', 'Commission USD'].map(csvCell).join(',')];
-  for (const row of rows) lines.push([row.public_ref, new Date(Number(row.created_at)).toISOString(), row.code, row.financial_status, (Number(row.eligible_cents) / 100).toFixed(2), (Number(row.target_commission_cents) / 100).toFixed(2)].map(csvCell).join(','));
+  const lines = [['Reference', 'Date', 'Code', 'Status', 'Eligible sales USD', 'Commission USD', 'Demo data'].map(csvCell).join(',')];
+  for (const row of rows) lines.push([row.public_ref, new Date(Number(row.created_at)).toISOString(), row.code, row.financial_status, (Number(row.eligible_cents) / 100).toFixed(2), (Number(row.target_commission_cents) / 100).toFixed(2), row.demo ? 'Yes' : 'No'].map(csvCell).join(','));
   res.type('text/csv').attachment('my-affiliate-orders.csv').send(`${lines.join('\r\n')}\r\n`);
 });
 
@@ -93,7 +93,7 @@ portalRouter.get('/links', requireAffiliate, async (req, res) => {
 portalRouter.get('/payouts', requireAffiliate, async (req, res) => {
   const id = Number(req.affiliate!.id);
   const [payouts, summary, entries] = await Promise.all([
-    db('payouts').where('affiliate_id', id).select('id', 'amount_cents', 'currency', 'reference', 'paid_at').orderBy('paid_at', 'desc').limit(100), balance(id),
+    db('payouts').where('affiliate_id', id).select('id', 'demo', 'amount_cents', 'currency', 'reference', 'paid_at').orderBy('paid_at', 'desc').limit(100), balance(id),
     db('commission_entries as e').join('orders as o', 'e.order_id', 'o.id').where('e.affiliate_id', id).where('o.affiliate_id', id)
       .select('e.id', 'e.amount_cents', 'e.available_at', 'e.reason', 'e.payout_id', 'e.created_at', 'o.public_ref', 'o.review_reason').orderBy('e.created_at', 'desc').orderBy('e.id', 'desc').limit(100),
   ]);

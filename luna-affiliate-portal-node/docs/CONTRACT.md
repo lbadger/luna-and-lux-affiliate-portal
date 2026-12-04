@@ -26,8 +26,8 @@ affiliate_codes: id, affiliate_id FK, code VARCHAR40 unique
 applications: id, user_id nullable unique FK, full_name, email VARCHAR150 unique, preferred_code VARCHAR40 '', encrypted_details TEXT '', status VARCHAR20 'pending', affiliate_id nullable FK, reviewed_by nullable FK, review_note TEXT '', created_at, reviewed_at nullable
 invitations: id, affiliate_id FK, token_hash VARCHAR64 unique, expires_at, used_at nullable
 referral_clicks (legacy backup compatibility only, no runtime collection/reporting): id VARCHAR36 PK, affiliate_id FK, code VARCHAR40, campaign VARCHAR80, visitor_hash VARCHAR64, counted true, created_at
-orders: id, shopify_id VARCHAR100 unique, public_ref VARCHAR30 unique, name VARCHAR100 '', affiliate_id nullable FK, code VARCHAR40 '', currency VARCHAR3 'USD', created_at, updated_at, paid_at nullable, financial_status VARCHAR40, eligible_cents BIGINT0, total_cents BIGINT0, target_commission_cents BIGINT0, commission_bps 1500, review_reason VARCHAR500 '', cancelled false, test false, items TEXT '[]', click_id nullable VARCHAR36 FK, sync_at
-payouts: id, affiliate_id FK, amount_cents BIGINT, currency VARCHAR3 'USD', reference VARCHAR150 unique, encrypted_destination TEXT, recorded_by FK, paid_at
+orders: demo false, id, shopify_id VARCHAR100 unique, public_ref VARCHAR30 unique, name VARCHAR100 '', affiliate_id nullable FK, code VARCHAR40 '', currency VARCHAR3 'USD', created_at, updated_at, paid_at nullable, financial_status VARCHAR40, eligible_cents BIGINT0, total_cents BIGINT0, target_commission_cents BIGINT0, commission_bps 1500, review_reason VARCHAR500 '', cancelled false, test false, items TEXT '[]', click_id nullable VARCHAR36 FK, sync_at
+payouts: demo false, id, affiliate_id FK, amount_cents BIGINT, currency VARCHAR3 'USD', reference VARCHAR150 unique, encrypted_destination TEXT, recorded_by FK, paid_at
 commission_entries: id, affiliate_id FK, order_id FK, amount_cents BIGINT, available_at, reason VARCHAR200, payout_id nullable FK, created_at
 audit_events: id, actor_id nullable FK, event VARCHAR100, object_id VARCHAR100 '', detail VARCHAR500 '', created_at
 webhook_events: id, event_id VARCHAR150 unique, topic VARCHAR100, shopify_order_id VARCHAR100 '', status VARCHAR20 'pending', attempts integer0, error VARCHAR500 '', created_at, updated_at
@@ -47,3 +47,7 @@ Commission service API: reconcileOrder(snapshot,database=db); balance(affiliateI
 
 ## Validation
 Tests use the Node test runner with tsx and real DynamoDB Local. Configure NODE_ENV=test, DYNAMODB_LOCAL=true and DYNAMODB_ENDPOINT=http://127.0.0.1:18000. Each file process creates and removes only its generated local test table. Use supertest for HTTP tests and independent SDK clients for concurrency tests. Never run tests against the live table or AWS. No real Shopify mutations or external messages. A feature is not live until verified on the deployment server.
+
+Password recovery: `password_resets` holds user_id, unique token_hash, created_at, expires_at and used_at. Admin creation requires the existing MFA guard and current password; use revokes the user's sessions and retains MFA. Tokens are never logged or stored in plaintext. Expired records are cleaned after 30 days.
+
+Demo orders use demo=true and reserved demo: source IDs. Demo payouts use demo=true and DEMO- references; they cannot combine with real order entries, cannot send money, and are excluded from payment-history exports. Demo order rows remain visible and labeled in portal reports and order CSVs.
