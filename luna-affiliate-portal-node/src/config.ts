@@ -50,6 +50,6 @@ export const config = {
   customerClientId: env.SHOPIFY_CUSTOMER_CLIENT_ID || '', customerClientSecret: env.SHOPIFY_CUSTOMER_CLIENT_SECRET || '', customerClientType,
   customerRedirectUri, customerAllowedEndpointHosts: (env.SHOPIFY_CUSTOMER_ALLOWED_ENDPOINT_HOSTS || 'shopify.com,account.lunaandlux.com').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
   syncIntervalSeconds: integer('SYNC_INTERVAL_SECONDS', 300, 30, 86400), syncLookbackDays: integer('SYNC_LOOKBACK_DAYS', 60, 1, 3650),
-  clickRetentionDays: integer('CLICK_RETENTION_DAYS', 365, 30, 3650), webhookRetentionDays: integer('WEBHOOK_RETENTION_DAYS', 90, 7, 3650),
+  webhookRetentionDays: integer('WEBHOOK_RETENTION_DAYS', 90, 7, 3650),
   trustProxy: env.TRUST_PROXY === 'false' ? false : integer('TRUST_PROXY', 1, 0, 5),
 };

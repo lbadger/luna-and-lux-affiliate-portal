@@ -1,6 +1,6 @@
 # Luna & Lux affiliate portal
 
-Node.js 24 / TypeScript, Express, server-rendered EJS, and DynamoDB. The portal supports affiliate applications and approval, invitations, owner MFA, referral analytics, order synchronization, immutable commission adjustments, and recording manual PayPal/Venmo transfers. It never sends payouts.
+Node.js 24 / TypeScript, Express, server-rendered EJS, and DynamoDB. The portal supports affiliate applications and approval, invitations, owner MFA, code-based sales reporting, order synchronization, immutable commission adjustments, and recording manual PayPal/Venmo transfers. It never sends payouts.
 
 ## Deploy on the existing server
 

@@ -10,7 +10,8 @@ import { customerLoginRouter } from './customer-login.js';
 import { applicationsRouter } from './applications.js';
 import { adminRouter } from './admin.js';
 import { portalRouter } from './portal.js';
-import { trackingRouter, webhookHandler } from './tracking.js';
+import { webhookHandler } from './webhooks.js';
+import { referralRouter } from './referrals.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export function createApp() {
@@ -29,7 +30,7 @@ export function createApp() {
   });
   app.get('/robots.txt', (_req, res) => res.type('text').send('User-agent: *\nDisallow: /\n'));
   app.post(['/webhooks/shopify', '/webhooks/shopify/'], express.raw({ type: 'application/json', limit: '2mb' }), webhookHandler);
-  app.use(trackingRouter);
+  app.use(referralRouter);
   app.use((_req, res, next) => { res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' }); next(); });
   app.use(express.urlencoded({ extended: false, limit: '32kb', parameterLimit: 100 }));
   app.use(sessionMiddleware);

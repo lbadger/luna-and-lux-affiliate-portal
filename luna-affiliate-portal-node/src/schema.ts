@@ -13,6 +13,7 @@ export const collections: Record<string, Collection> = {
   affiliate_codes: define({}, ['affiliate_id','code'], [['code']], [ref('affiliate_id','affiliates')]),
   applications: define({user_id:null,preferred_code:'',encrypted_details:'',status:'pending',affiliate_id:null,reviewed_by:null,review_note:'',created_at:0,reviewed_at:null}, ['full_name','email'], [['user_id'],['email']], [ref('user_id','users','null'),ref('affiliate_id','affiliates'),ref('reviewed_by','users','null')]),
   invitations: define({expires_at:0,used_at:null}, ['affiliate_id','token_hash'], [['token_hash']], [ref('affiliate_id','affiliates','cascade')]),
+  // Legacy records are retained only for backup compatibility; no runtime tracking uses them.
   referral_clicks: define({campaign:'general',campaign_tracked:false,counted:true,created_at:0}, ['id','affiliate_id','code','visitor_hash'], [], [ref('affiliate_id','affiliates')]),
   orders: define({name:'',affiliate_id:null,code:'',currency:'USD',created_at:0,updated_at:0,paid_at:null,eligible_cents:0,total_cents:0,target_commission_cents:0,commission_bps:1500,review_reason:'',cancelled:false,test:false,items:'[]',click_id:null,sync_at:0}, ['shopify_id','public_ref','financial_status'], [['shopify_id'],['public_ref']], [ref('affiliate_id','affiliates'),ref('click_id','referral_clicks','null')]),
   payouts: define({currency:'USD',encrypted_destination:'',paid_at:0,entry_ids:[]}, ['affiliate_id','amount_cents','reference','recorded_by'], [['reference']], [ref('affiliate_id','affiliates'),ref('recorded_by','users')]),

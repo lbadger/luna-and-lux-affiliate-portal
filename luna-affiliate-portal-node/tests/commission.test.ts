@@ -127,23 +127,15 @@ test('removed attribution code reverses prior earnings rather than silently reta
   assert.equal((await db('commission_entries').where('amount_cents', '<', 0).first()).amount_cents, -1500);
 });
 
-test('only independently attributed, counted, same-affiliate recent clicks may link', async () => {
-  const now = Date.now();
-  const validId = randomUUID();
-  const wrongId = randomUUID();
-  const oldId = randomUUID();
-  const botId = randomUUID();
-  await db('referral_clicks').insert([
-    { id: validId, affiliate_id: affiliateId, code: 'ANNA', campaign: 'gym', visitor_hash: 'a'.repeat(64), counted: true, created_at: now - DAY },
-    { id: wrongId, affiliate_id: otherAffiliateId, code: 'LISA', campaign: 'gym', visitor_hash: 'b'.repeat(64), counted: true, created_at: now - DAY },
-    { id: oldId, affiliate_id: affiliateId, code: 'ANNA', campaign: 'gym', visitor_hash: 'c'.repeat(64), counted: true, created_at: now - 31 * DAY },
-    { id: botId, affiliate_id: affiliateId, code: 'ANNA', campaign: 'gym', visitor_hash: 'd'.repeat(64), counted: false, created_at: now - DAY },
-  ]);
-  assert.equal((await reconcileOrder(snapshot({ click_id: validId }))).click_id, validId);
-  for (const id of [wrongId, oldId, botId, 'not-a-uuid']) {
-    assert.equal((await reconcileOrder(snapshot({ click_id: id }))).click_id, null);
-  }
-  assert.equal((await reconcileOrder(snapshot({ click_id: validId, discount_codes: [] }))).click_id, null);
+test('legacy click attributes cannot attribute an order or change code-based commissions', async () => {
+  const legacy = { ...snapshot(), click_id: randomUUID() };
+  const order = await reconcileOrder(legacy);
+  assert.equal(order.click_id, null);
+  assert.equal(order.affiliate_id, affiliateId);
+  assert.equal(order.target_commission_cents, 1500);
+  const noCode = await reconcileOrder({ ...snapshot({ discount_codes: [] }), click_id: randomUUID() });
+  assert.equal(noCode.affiliate_id, null);
+  assert.equal(noCode.target_commission_cents, 0);
 });
 
 test('recording a payout encrypts its destination, marks existing entries, and leaves an audit trail', async () => {

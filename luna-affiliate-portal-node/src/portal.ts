@@ -5,11 +5,10 @@ import { config } from './config.js';
 import { decrypt, encrypt } from './crypto.js';
 import { authorizeSensitiveChange, rateLimit, requireAffiliate } from './auth.js';
 import { balance } from './commission.js';
-import { campaignClicks } from './campaigns.js';
 
 export const portalRouter = Router();
 const DAY = 86_400_000;
-const orderFields = ['id', 'public_ref', 'code', 'currency', 'created_at', 'financial_status', 'eligible_cents', 'target_commission_cents', 'review_reason', 'cancelled', 'click_id'];
+const orderFields = ['id', 'public_ref', 'code', 'currency', 'created_at', 'financial_status', 'eligible_cents', 'target_commission_cents', 'review_reason', 'cancelled'];
 
 export function reportWindow(value: unknown, now = Date.now()) {
   const candidate = typeof value === 'string' ? Number(value) : 30;
@@ -30,60 +29,18 @@ function timestamp(value: unknown): number | null {
   const parsed = Date.parse(String(value));
   return Number.isFinite(parsed) ? parsed : null;
 }
-function dayKey(value: number) {
-  // One explicit store timezone keeps daily charts consistent between server hosts.
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
-}
-
 export async function affiliateAnalytics(affiliateId: number, days: number, now = Date.now(), database = db) {
   const since = now - days * DAY;
-  const clicks = () => campaignClicks(database('referral_clicks').where({ affiliate_id: affiliateId, counted: true })).where('created_at', '>=', since).where('created_at', '<=', now);
-  const orders = () => qualifying(database('orders').where('affiliate_id', affiliateId)).where('created_at', '>=', since).where('created_at', '<=', now);
-  // Conversion is a click cohort: a counted click in this period may convert later.
-  const matched = () => qualifying(database('orders').where('affiliate_id', affiliateId)).whereIn('click_id', clicks().select('id')).where('created_at', '<=', now);
-  const [clickTotals, orderTotals, matchedTotals, couponRows, codeTotals, clickRows, orderRows, campaignRows, campaignReferences] = await Promise.all([
-    clicks().count({ clicks: '*' }).countDistinct({ visitors: 'visitor_hash' }).first(),
+  const orders = () => qualifying(database('orders').where('affiliate_id', affiliateId)).whereBetween('created_at', [since, now]);
+  const [totals, codeTotals] = await Promise.all([
     orders().count({ orders: '*' }).sum({ net_sales_cents: 'eligible_cents', commission_cents: 'target_commission_cents' }).first(),
-    matched().count({ click_orders: '*' }).countDistinct({ converting: 'click_id' }).sum({net_sales_cents:'eligible_cents'}).first(),
-    orders().select('click_id'),
     database('orders').where({ affiliate_id: affiliateId, test: false }).whereBetween('created_at', [since, now]).count({ count: '*' }).first(),
-    clicks().select('created_at'), matched().where('created_at', '>=', since).select('created_at'),
-    clicks().select('campaign').count({ clicks: '*' }).countDistinct({ visitors: 'visitor_hash' }).groupBy('campaign').orderBy('clicks', 'desc').limit(20),
-    campaignClicks(database('referral_clicks').where({ affiliate_id: affiliateId, counted: true })).select('id'),
   ]);
-  const campaignIds = new Set(campaignReferences.map(row => row.id));
-  const clickCount = finiteNumber(clickTotals?.clicks);
-  const orderCount = finiteNumber((orderTotals as Record<string, unknown>)?.orders);
-  const netSales = finiteNumber(orderTotals?.net_sales_cents);
-  const stats = {
-    clicks: clickCount, visitors: finiteNumber(clickTotals?.visitors), orders: orderCount,
-    net_sales_cents: netSales, commission_cents: finiteNumber(orderTotals?.commission_cents),
-    click_orders: finiteNumber((matchedTotals as Record<string, unknown>)?.click_orders),
-    conversion_rate: clickCount ? Math.round(1000 * finiteNumber(matchedTotals?.converting) / clickCount) / 10 : 0,
-    coupon_only_orders: couponRows.filter(row => !campaignIds.has(row.click_id)).length,
-    campaign_aov_cents: finiteNumber(matchedTotals?.click_orders) ? Math.round(finiteNumber(matchedTotals?.net_sales_cents) / finiteNumber(matchedTotals?.click_orders)) : 0,
-    aov_cents: orderCount ? Math.round(netSales / orderCount) : 0,
-    code_uses: finiteNumber(codeTotals?.count),
-  };
-  const clickDays = new Map<string, number>(), orderDays = new Map<string, number>();
-  for (const row of clickRows) { const key = dayKey(Number(row.created_at)); clickDays.set(key, (clickDays.get(key) || 0) + 1); }
-  for (const row of orderRows) { const key = dayKey(Number(row.created_at)); orderDays.set(key, (orderDays.get(key) || 0) + 1); }
-  const peak = Math.max(1, ...clickDays.values());
-  const todayNoon = Date.parse(`${dayKey(now)}T12:00:00Z`);
-  const daily = Array.from({ length: days }, (_, index) => {
-    const date = todayNoon - (days - index - 1) * DAY;
-    const key = dayKey(date), count = clickDays.get(key) || 0;
-    return { label: new Intl.DateTimeFormat('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric' }).format(date), clicks: count, orders: orderDays.get(key) || 0, bar_percent: Math.round(100 * count / peak) };
-  });
-  const campaigns = await Promise.all(campaignRows.map(async row => {
-    const campaign = String((row as Record<string, unknown>).campaign || 'general');
-    const totals = await campaignClicks(qualifying(database('orders as o').where('o.affiliate_id', affiliateId), 'o.')
-      .join('referral_clicks as c', 'o.click_id', 'c.id').where('c.affiliate_id', affiliateId).where('c.counted', true)
-      .where('c.campaign', campaign).whereBetween('c.created_at', [since, now]), 'c.')
-      .count({ orders: 'o.id' }).sum({ net_sales_cents: 'o.eligible_cents' }).first();
-    return { name: campaign, clicks: finiteNumber(row.clicks), visitors: finiteNumber(row.visitors), orders: finiteNumber(totals?.orders), net_sales_cents: finiteNumber(totals?.net_sales_cents) };
-  }));
-  return { stats, daily, campaigns };
+  const count = finiteNumber(totals?.orders), netSales = finiteNumber(totals?.net_sales_cents);
+  return { stats: {
+    orders: count, net_sales_cents: netSales, commission_cents: finiteNumber(totals?.commission_cents),
+    aov_cents: count ? Math.round(netSales / count) : 0, code_uses: finiteNumber(codeTotals?.count),
+  } };
 }
 
 export function referralUrl(code: string | undefined) {
@@ -123,14 +80,14 @@ portalRouter.get(['/orders.csv', '/orders/export'], requireAffiliate, async (req
   if (await rateLimit(`orders-export:${req.user!.id}`, 20, 3_600_000)) { res.status(429).send('Too many exports. Try again later.'); return; }
   const { since, now } = reportWindow(req.query.days);
   const rows = await db('orders').where({ affiliate_id: req.affiliate!.id, test: false }).whereBetween('created_at', [since, now]).select(orderFields).orderBy('created_at', 'desc');
-  const lines = [['Reference', 'Date', 'Code', 'Status', 'Eligible sales USD', 'Commission USD', 'Tracked link purchase'].map(csvCell).join(',')];
-  for (const row of rows) lines.push([row.public_ref, new Date(Number(row.created_at)).toISOString(), row.code, row.financial_status, (Number(row.eligible_cents) / 100).toFixed(2), (Number(row.target_commission_cents) / 100).toFixed(2), row.click_id ? 'Yes' : 'No'].map(csvCell).join(','));
+  const lines = [['Reference', 'Date', 'Code', 'Status', 'Eligible sales USD', 'Commission USD'].map(csvCell).join(',')];
+  for (const row of rows) lines.push([row.public_ref, new Date(Number(row.created_at)).toISOString(), row.code, row.financial_status, (Number(row.eligible_cents) / 100).toFixed(2), (Number(row.target_commission_cents) / 100).toFixed(2)].map(csvCell).join(','));
   res.type('text/csv').attachment('my-affiliate-orders.csv').send(`${lines.join('\r\n')}\r\n`);
 });
 
 portalRouter.get('/links', requireAffiliate, async (req, res) => {
   const codes = await db('affiliate_codes').where('affiliate_id', req.affiliate!.id).select('code').orderBy('code');
-  res.render('links', { codes, referral_url: referralUrl(codes[0]?.code), public_url: config.publicUrl });
+  res.render('links', { codes, referral_url: referralUrl(codes[0]?.code) });
 });
 
 portalRouter.get('/payouts', requireAffiliate, async (req, res) => {

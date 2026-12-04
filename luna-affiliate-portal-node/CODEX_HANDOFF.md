@@ -36,11 +36,11 @@ The browser-wide form rejection was traced to Helmet's default `Referrer-Policy:
 
 All 78 tests passed, including a regression through actual page middleware for login/application headers, valid tokens, missing tokens, null origins and foreign origins. Live HTTPS login/application submissions with valid session tokens reached form validation; foreign-origin submissions remained 403. No test accounts were created. Only web was recreated; database and worker were preserved. Prior image retained as `luna-affiliates:before-csrf-fix` for rollback.
 
-## Application approval and campaign referrals
+## Application approval and referral links
 
 Deployed: applicants no longer choose a code, and applicant-submitted code fields are ignored. New-profile approval requires the owner to assign a code; legacy requested codes do not prefill approval. Connecting an existing profile preserves its code and commission rate. Existing unconnected affiliates can receive a private, single-use 48-hour invitation through Manage → Affiliates → profile → Generate invitation after saving their email. Invitations are shared manually and let the affiliate set their password.
 
-Everyday referral links go directly to `https://lunaandlux.com?ref=CODE`; coupon codes remain available. Named `/r/CODE?campaign=NAME` links provide click/visitor/conversion analytics. Bare or invalid campaign redirects create no click records or analytics/session cookies. Historical unlabelled `general` traffic is excluded from campaign reports; explicitly named new `general` campaigns remain supported. All eligible code-attributed sales and commissions remain included in sales totals.
+Everyday referral links go directly to `https://lunaandlux.com?ref=CODE`; coupon codes remain available. Campaign/link tracking was removed at the owner's request: no campaign builder, click or visitor analytics, conversion reports, tracking cookies, click-to-order matching, tracking CSV column or storefront snippet. Previously shared `/r/CODE` URLs are plain redirects that ignore query parameters. Dashboard reporting covers code-attributed orders, sales, average order value, commissions and payouts. Legacy click storage definitions remain only for backup compatibility; historical data is not destructively purged.
 
 Clean dependency installation, the 80-test full suite, then 18 targeted tests including the new owner-only code assignment test passed; final TypeScript and production Docker builds passed. Verified public HTTPS health, application form without code choice, same-origin form policy, everyday URL generation, untracked legacy redirects and campaign prefetch without adding click records. Only web was recreated; prior image retained as `luna-affiliates:before-campaign-links`.
 
@@ -55,7 +55,7 @@ See `docs/database.md` for backup/restore and the AWS migration procedure. AWS m
 ## Remaining integration work
 
 - Owner opens `/login`, uses the private initial password, and enrolls an authenticator.
-- Validate controlled paid-order/refund/cancellation and checkout-attribution scenarios before operational payouts. Shopify Admin API connection and initial sync are complete; enable `read_all_orders` if older order/refund access is required.
+- Validate controlled paid-order/refund/cancellation scenarios before operational payouts. Shopify Admin API connection and initial sync are complete; enable `read_all_orders` if older order/refund access is required.
 - Optional customer-account login requires its separate client and exact callback; it remains disabled.
 - No Shopify theme attribution snippet, product setting or discount was changed. Seven app-specific webhook subscriptions are now registered. No invitation messages were sent.
 - SMTP/password-reset delivery and tax forms are not implemented.

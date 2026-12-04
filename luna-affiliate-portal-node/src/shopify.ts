@@ -9,14 +9,13 @@ export interface OrderSnapshot {
   created_at: number; updated_at: number; paid_at: number | null;
   financial_status: string; eligible_cents: number; total_cents: number;
   cancelled: boolean; test: boolean; items: { title: string; quantity: number }[];
-  review_reason: string; click_id: string | null;
+  review_reason: string;
 }
 
 export const ORDER_QUERY = `query AffiliateOrder($id: ID!, $after: String) {
   order(id: $id) {
     id name createdAt processedAt updatedAt cancelledAt test currencyCode
     discountCodes displayFinancialStatus fullyPaid
-    customAttributes { key value }
     currentTotalPriceSet { shopMoney { amount currencyCode } }
     refundDiscrepancySet { shopMoney { amount currencyCode } }
     disputes { id status }
@@ -77,7 +76,6 @@ export function orderGid(value: unknown): string {
   if (/^gid:\/\/shopify\/Order\/[1-9][0-9]{0,24}$/.test(s)) return s;
   throw new ShopifyError('Invalid Shopify order identifier.');
 }
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Input comes from the pinned GraphQL query, after complete line pagination. */
 export function normalizeOrder(order: any, lines: any[], now = Date.now()): OrderSnapshot {
@@ -107,8 +105,6 @@ export function normalizeOrder(order: any, lines: any[], now = Date.now()): Orde
     if (moneyCents(discrepancy) !== 0) reasons.push('Refund amount differs from item allocation; review before payout.');
     if (!Array.isArray(order.disputes)) throw new ShopifyError('Shopify returned incomplete dispute data.');
     if (order.disputes.some((d: any) => !['WON', 'PREVENTED'].includes(d.status))) reasons.push('Payment dispute requires review before payout.');
-    const attr = (order.customAttributes || []).find((a: any) => a.key === 'affiliate_click_id');
-    const clickId = typeof attr?.value === 'string' && uuid.test(attr.value) ? attr.value.toLowerCase() : null;
     const status = String(order.displayFinancialStatus || 'PENDING');
     return {
       shopify_id: orderGid(order.id), name: String(order.name).slice(0, 100),
@@ -118,7 +114,7 @@ export function normalizeOrder(order: any, lines: any[], now = Date.now()): Orde
       paid_at: ['PAID', 'PARTIALLY_REFUNDED'].includes(status) ? now : null,
       financial_status: status, eligible_cents: eligible, total_cents: Math.max(0, moneyCents(total)),
       cancelled: Boolean(order.cancelledAt), test: Boolean(order.test), items,
-      review_reason: [...new Set(reasons)].join(' ').slice(0, 500), click_id: clickId,
+      review_reason: [...new Set(reasons)].join(' ').slice(0, 500),
     };
   } catch (e) {
     if (e instanceof ShopifyError) throw e;

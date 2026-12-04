@@ -9,11 +9,12 @@ process.env.SHOPIFY_ACCESS_TOKEN='unit-test-token-never-live';
 const {db,migrate}=await import('../src/db.js');
 const {config}=await import('../src/config.js');
 const {moneyCents,normalizeOrder,ShopifyClient,ShopifyError,ShopifyNotFound,orderGid}=await import('../src/shopify.js');
-const {trackingRouter,webhookHandler,visitorToken}=await import('../src/tracking.js');
+const {webhookHandler}=await import('../src/webhooks.js');
+const {referralRouter}=await import('../src/referrals.js');
 const {processWebhooks,syncShopify,claimEvent}=await import('../src/worker.js');
 const app=express();
 app.post('/webhooks/shopify',express.raw({type:'application/json',limit:'2mb'}),webhookHandler);
-app.use(trackingRouter);
+app.use(referralRouter);
 app.use((_error:any,_req:any,res:any,_next:any)=>res.sendStatus(500));
 const bag=(amount:string,currencyCode='USD')=>({shopMoney:{amount,currencyCode}});
 function fixture(overrides:Record<string,any>={}) {
@@ -61,7 +62,7 @@ test('complete order pagination is required and never mixes changed snapshots',a
   let calls=0;
   const fetcher:typeof fetch=async(_url,init)=>{
     const payload=JSON.parse(String(init?.body)); calls++;
-    assert.equal(init?.redirect,'error'); assert.equal(payload.query.includes('customer'),false);
+    assert.equal(init?.redirect,'error'); assert.equal(payload.query.includes('customer'),false); assert.equal(payload.query.includes('customAttributes'),false);
     const first=calls===1; const changed=calls===2;
     const order=fixture({updatedAt:changed||calls>2?'2026-11-15T12:02:00Z':'2026-11-15T12:01:00Z',lineItems:{nodes:[line(`gid://shopify/LineItem/${calls}`)],pageInfo:{hasNextPage:first,endCursor:first?'next':null}}});
     return new Response(JSON.stringify({data:{order}}),{status:200});
@@ -94,27 +95,12 @@ test('refund webhook queues order ID and uninstall disables sync immediately',as
   assert.equal((await webhook({id:555},'app/uninstalled')).status,200);
   assert.equal((await db('sync_state').where({key:'shopify_disabled'}).first()).value,'uninstalled');
 });
-test('referral redirect records scoped click and signed visitor cookie without arbitrary redirects',async()=>{
-  const agent=request.agent(app);
-  const first=await agent.get('/r/anna?campaign=instagram&redirect=https://evil.example').set('User-Agent','Mozilla/5.0');
-  assert.equal(first.status,302); const url=new URL(first.headers.location);
-  assert.equal(url.origin,new URL(config.storeUrl).origin); assert.equal(url.searchParams.get('ref'),'ANNA'); assert.equal(url.searchParams.get('utm_campaign'),'instagram');
-  assert.match(url.searchParams.get('ll_click')!,/^[0-9a-f-]{36}$/);
-  await agent.get('/r/ANNA?campaign=tiktok').set('User-Agent','Mozilla/5.0');
-  const rows=await db('referral_clicks'); assert.equal(rows.length,2); assert.equal(rows[0].visitor_hash,rows[1].visitor_hash);
-  assert.equal(rows[0].affiliate_id,affiliateId); assert.equal(rows[0].campaign_tracked,true); assert.match(rows[0].visitor_hash,/^[0-9a-f]{64}$/);
-  assert.equal(first.headers['cache-control'],'no-store');
-});
-test('crawler previews, HEAD and explicit prefetch do not inflate click totals',async()=>{
-  await request(app).head('/r/ANNA?campaign=instagram');
-  await request(app).get('/r/ANNA?campaign=instagram').set('User-Agent','facebookexternalhit/1.1');
-  await request(app).get('/r/ANNA?campaign=instagram').set('Purpose','prefetch');
-  assert.equal((await db('referral_clicks')).length,0);
-});
-test('everyday and invalid-campaign redirects have no click tracking or visitor cookie',async()=>{
-  for(const suffix of ['', '?campaign=', '?campaign=%3Cscript%3E', '?campaign=one&campaign=two']) {
+test('all legacy referral URLs redirect without tracking, cookies or caller-selected destinations',async()=>{
+  for(const suffix of ['', '?campaign=instagram', '?campaign=', '?campaign=%3Cscript%3E', '?campaign=one&campaign=two', '?campaign=instagram&redirect=https://evil.example&ll_click=old&utm_source=test']) {
     const response=await request(app).get('/r/ANNA'+suffix).set('User-Agent','Mozilla/5.0').expect(302);
     const target=new URL(response.headers.location);
+    assert.equal(target.origin,new URL(config.storeUrl).origin);
+    assert.equal(target.search,'?ref=ANNA');
     assert.equal(target.searchParams.get('ref'),'ANNA');
     assert.equal(target.searchParams.has('ll_click'),false);
     assert.equal(target.searchParams.has('utm_campaign'),false);
@@ -123,10 +109,6 @@ test('everyday and invalid-campaign redirects have no click tracking or visitor 
   assert.equal((await db('referral_clicks')).length,0);
   await db('affiliates').where({id:affiliateId}).update({active:false});
   assert.equal((await request(app).get('/r/ANNA')).status,404);
-});
-test('tampering with signed visitor token generates a new visitor',()=>{
-  const first=visitorToken(''); assert.equal(visitorToken(first.token).id,first.id);
-  assert.notEqual(visitorToken(`${first.id}.${'0'.repeat(64)}`).id,first.id);
 });
 test('worker reconciles authoritative snapshot once despite duplicate deliveries',async()=>{
   await webhook({id:12345,total_price:'99999'});

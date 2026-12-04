@@ -137,14 +137,6 @@ export async function dailyCleanup(): Promise<void> {
     await remove(() => db('rate_limits').where('window_start','<',now-2*DAY));
     await remove(() => db('invitations').where('expires_at','<',now-30*DAY));
     await remove(() => db('webhook_events').where({status:'done'}).andWhere('updated_at','<',now-config.webhookRetentionDays*DAY));
-    for (;;) {
-      const clicks = await db('referral_clicks').where('created_at','<',now-config.clickRetentionDays*DAY).limit(25);
-      if (!clicks.length) break;
-      for (const click of clicks) {
-        while (await db('orders').where({click_id:click.id}).limit(25).update({click_id:null})) { /* unlink a bounded page */ }
-        await db('referral_clicks').where({id:click.id}).delete();
-      }
-    }
     await setState('last_cleanup',String(now));
   } finally { await releaseLease('cleanup_lease',lease); }
 }

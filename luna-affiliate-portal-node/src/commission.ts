@@ -19,7 +19,6 @@ export interface OrderSnapshot {
   items?: unknown[];
   discount_codes: string[];
   review_reason?: string;
-  click_id?: string | null;
 }
 
 export interface CommissionBalance {
@@ -142,17 +141,6 @@ export async function reconcileOrder(snapshot: OrderSnapshot, database: Database
     const paidAt = order.paid_at == null
       ? (snapshot.paid_at ?? (PAID_STATUSES.has(snapshot.financial_status) ? now : null))
       : Number(order.paid_at);
-    let clickId: string | null = order.click_id ?? null;
-    // A tracking token cannot determine commission ownership. An independently
-    // verified discount code must already attribute the order to this affiliate.
-    if (!clickId && affiliateId !== null && typeof snapshot.click_id === 'string' &&
-        /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(snapshot.click_id)) {
-      const click = await trx('referral_clicks').where({ id: snapshot.click_id, affiliate_id: affiliateId, counted: true })
-        .where('created_at', '<=', snapshot.created_at)
-        .where('created_at', '>=', snapshot.created_at - 30 * DAY_MS).first();
-      if (click) clickId = click.id;
-    }
-
     const target = affiliateId !== null && !reason && !snapshot.cancelled && PAID_STATUSES.has(snapshot.financial_status)
       ? commissionCents(snapshot.eligible_cents, rateBps) : 0;
     if (affiliateId !== null) {
@@ -181,7 +169,7 @@ export async function reconcileOrder(snapshot: OrderSnapshot, database: Database
       financial_status: snapshot.financial_status, eligible_cents: snapshot.eligible_cents,
       total_cents: snapshot.total_cents, cancelled: !!snapshot.cancelled, test: !!snapshot.test,
       items: JSON.stringify(snapshot.items ?? []), target_commission_cents: target,
-      commission_bps: rateBps, review_reason: reason, click_id: clickId, sync_at: now,
+      commission_bps: rateBps, review_reason: reason, sync_at: now,
     };
     await trx('orders').where({ id: order.id }).update(changes);
     return { ...order, ...changes };

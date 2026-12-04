@@ -25,6 +25,7 @@ test('public pages and approved logo render through actual Express middleware', 
   for (const url of ['/login', '/apply']) {
     const result = await request(app).get(url).expect(200);
     assert.match(result.text, /Luna/);
+    assert.doesNotMatch(result.text, /campaign|estimated unique visitors|Tracked-link purchase/i);
     assert.match(result.headers['cache-control'], /no-store/);
     if (url === '/apply') {
       assert.doesNotMatch(result.text, /preferred_code|Preferred code/);
@@ -57,17 +58,24 @@ test('affiliate pages render and cannot access any admin page', async () => {
   for (const url of ['/', '/orders', '/links', '/payouts', '/profile', '/security']) {
     const result = await request(app).get(url).set('Cookie', `ll_portal=${affiliateToken}`).expect(200);
     assert.match(result.text, /Luna/);
+    assert.doesNotMatch(result.text, /campaign|estimated unique visitors|Tracked-link purchase/i);
     if (url === '/' || url === '/links') assert.ok(result.text.includes(`value="${config.storeUrl}?ref=ANNA"`));
     if (url === '/links') {
       assert.match(result.text, /Copy code/);
-      assert.ok(result.text.includes(`data-public-url="${config.publicUrl}"`));
+      assert.doesNotMatch(result.text, /campaign|visitor|tracked.link/i);
     }
   }
+  const legacy = await request(app).get('/r/ANNA?campaign=instagram').expect(302);
+  assert.equal(legacy.headers['set-cookie'], undefined);
+  assert.equal(new URL(legacy.headers.location).search, '?ref=ANNA');
+  const csv = await request(app).get('/orders.csv').set('Cookie', `ll_portal=${affiliateToken}`).expect(200);
+  assert.doesNotMatch(csv.text, /tracked|click|campaign/i);
   await request(app).get('/manage').set('Cookie', `ll_portal=${affiliateToken}`).expect(403);
 });
 test('MFA verified owner management pages render with empty and populated records', async () => {
   for (const url of ['/manage', '/manage/affiliates', `/manage/affiliates/${affiliateId}`, '/manage/applications', `/manage/applications/${applicationId}`, '/manage/payouts', `/manage/payouts/${affiliateId}`, '/security']) {
     const result = await request(app).get(url).set('Cookie', `ll_portal=${adminToken}`).expect(200);
     assert.match(result.text, /Luna/);
+    assert.doesNotMatch(result.text, /campaign|estimated unique visitors|Tracked-link purchase/i);
   }
 });

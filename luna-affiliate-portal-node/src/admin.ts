@@ -5,7 +5,6 @@ import { config } from './config.js';
 import { decrypt, fingerprint } from './crypto.js';
 import { requireAdmin, rateLimit, verifyPassword, createInvitation } from './auth.js';
 import { balance, recordPayout, LedgerError } from './commission.js';
-import { campaignClicks } from './campaigns.js';
 
 export const adminRouter = Router();
 adminRouter.use('/manage', requireAdmin);
@@ -54,12 +53,11 @@ async function codesFor(affiliateId: number): Promise<string[]> {
   return rows.map(row => row.code);
 }
 async function enriched(row: any) {
-  const [summary, codes, orderCount, clickCount] = await Promise.all([
+  const [summary, codes, orderCount] = await Promise.all([
     balance(Number(row.id)), codesFor(Number(row.id)),
     db('orders').where({ affiliate_id: row.id, test: false }).count('* as n').first(),
-    campaignClicks(db('referral_clicks').where({ affiliate_id: row.id, counted: true })).count('* as n').first(),
   ]);
-  return { ...row, summary, codes, order_count: Number(orderCount?.n || 0), click_count: Number(clickCount?.n || 0) };
+  return { ...row, summary, codes, order_count: Number(orderCount?.n || 0) };
 }
 function payoutMethod(row: any) {
   const profile: Record<string, string> = row.encrypted_profile ? decrypt(row.encrypted_profile) : {};

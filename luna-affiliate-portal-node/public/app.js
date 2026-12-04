@@ -30,19 +30,4 @@
       }
     });
   });
-  const builder = document.getElementById('campaign-builder');
-  if (builder) builder.addEventListener('submit', function (event) {
-    event.preventDefault();
-    if (!this.reportValidity()) return;
-    const code = document.getElementById('campaign-code').value;
-    const campaign = document.getElementById('campaign-name').value.trim();
-    if (!code || !/^[a-zA-Z0-9_-]{1,80}$/.test(campaign)) return;
-    const url = new URL('/r/' + encodeURIComponent(code) + '/', this.dataset.publicUrl || window.location.origin);
-    url.searchParams.set('campaign', campaign);
-    const output = document.getElementById('generated-link');
-    output.value = url.href;
-    document.getElementById('generated-link-wrap').hidden = false;
-    output.focus();
-    toast('Campaign link ready.');
-  });
 })();

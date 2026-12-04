@@ -2,7 +2,7 @@
 
 The Node.js 24 / TypeScript application lives in [luna-affiliate-portal-node](luna-affiliate-portal-node/).
 
-It includes affiliate applications with owner-assigned codes, private account invitations, owner MFA, everyday referral links, campaign analytics, and commission accounting. Storage uses a persistent DynamoDB Local Docker container, with a documented migration path to AWS DynamoDB.
+It includes affiliate applications with owner-assigned codes, private account invitations, owner MFA, everyday referral links, code-based sales reporting, and commission accounting. Storage uses a persistent DynamoDB Local Docker container, with a documented migration path to AWS DynamoDB.
 
 Start with the [application README](luna-affiliate-portal-node/README.md) for setup and deployment, the [handoff](luna-affiliate-portal-node/CODEX_HANDOFF.md) for current deployment state, and the [verification notes](luna-affiliate-portal-node/VERIFICATION.md) for test results.
 
